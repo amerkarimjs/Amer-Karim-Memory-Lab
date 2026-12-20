@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Amer Karim — Memory Lab | مختبر الذاكرة</title>
+<meta name="description" content="لعبة ذاكرة تفاعلية من مشاريع Amer Karim: مستويات صعوبة، مؤقت، أفضل نتيجة، وصوت حقيقي.">
+<style>
+  :root{
+    --bg:#0b1020; --panel:#151d36; --ink:#eef2ff; --muted:#9aa6c7;
+    --accent:#5b8cff; --accent2:#22d3a6; --bad:#ff6b6b; --card:#1d2748;
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0; min-height:100vh; font-family:"Segoe UI",Tahoma,system-ui,sans-serif;
+    color:var(--ink); background:radial-gradient(1200px 600px at 70% -10%,#1b2a5a 0%,transparent 60%),
+    radial-gradient(900px 500px at 10% 110%,#123a33 0%,transparent 55%), var(--bg);
+    display:flex; align-items:center; justify-content:center; padding:18px;
+  }
+  .wrap{width:min(760px,100%)}
+  header{display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px}
+  .brand{font-weight:700; letter-spacing:.3px}
+  .brand span{color:var(--accent2)}
+  .badge{font-size:12px; color:var(--muted); border:1px solid #2a3559; padding:5px 10px; border-radius:999px}
+  .panel{background:linear-gradient(180deg,rgba(29,39,72,.9),rgba(15,22,44,.9)); border:1px solid #263255;
+    border-radius:18px; padding:16px; box-shadow:0 20px 60px rgba(0,0,0,.35)}
+  .bar{display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; margin-bottom:12px}
+  .stats{display:flex; gap:14px; font-size:14px; color:var(--muted)}
+  .stats b{color:var(--ink); font-variant-numeric:tabular-nums}
+  .controls{display:flex; gap:8px; flex-wrap:wrap}
+  button{font:inherit; cursor:pointer; border-radius:10px; border:1px solid #31406b; background:#1a2445; color:var(--ink);
+    padding:8px 12px; transition:.15s transform,.15s background}
+  button:hover{background:#223059; transform:translateY(-1px)}
+  button.primary{background:linear-gradient(180deg,#5b8cff,#3f6ce0); border-color:#5b8cff}
+  button.active{outline:2px solid var(--accent2)}
+  .grid{display:grid; gap:10px; grid-template-columns:repeat(4,1fr)}
+  .grid.easy{grid-template-columns:repeat(3,1fr)}
+  .grid.hard{grid-template-columns:repeat(5,1fr)}
+  .card{position:relative; aspect-ratio:1/1; border-radius:14px; border:1px solid #2b3760; background:var(--card);
+    display:flex; align-items:center; justify-content:center; font-size:clamp(20px,6vw,34px); cursor:pointer;
+    transform-style:preserve-3d; transition:transform .35s, background .2s, box-shadow .2s; user-select:none}
+  .card .face{opacity:0; transition:opacity .25s}
+  .card.flipped{background:#243356; box-shadow:0 0 0 2px var(--accent2) inset}
+  .card.flipped .face{opacity:1}
+  .card.matched{background:#12352c; box-shadow:0 0 0 2px var(--accent2) inset; cursor:default}
+  .card.matched .face{opacity:1}
+  .card.wrong{background:#3a1a22; box-shadow:0 0 0 2px var(--bad) inset}
+  .msg{margin-top:12px; text-align:center; color:var(--muted); min-height:22px; font-size:14px}
+  .msg.win{color:var(--accent2); font-weight:700}
+  footer{margin-top:12px; text-align:center; color:#6f7ca3; font-size:12px}
+  @media (max-width:420px){ .stats{font-size:13px} }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">Amer <span>Karim</span> — Memory Lab</div>
+    <div class="badge">مختبر الذاكرة</div>
+  </header>
+
+  <div class="panel">
+    <div class="bar">
+      <div class="stats">
+        <div>الحركات: <b id="moves">0</b></div>
+        <div>الوقت: <b id="time">0:00</b></div>
+        <div>أفضل: <b id="best">—</b></div>
+      </div>
+      <div class="controls">
+        <button data-level="easy">سهل</button>
+        <button data-level="normal" class="active">متوسط</button>
+        <button data-level="hard">صعب</button>
+        <button id="restart" class="primary">لعبة جديدة</button>
+      </div>
+    </div>
+
+    <div id="grid" class="grid"></div>
+    <div id="msg" class="msg">اضغط «لعبة جديدة» وابدأ. كل زوج بيفضل مكشوف لما تلاقيه.</div>
+  </div>
+  <footer>من مشاريع Amer Karim · كل الأكواد على GitHub</footer>
+</div>
+
+<script>
+(function(){
+  const SYMBOLS = ["⚛","🚀","🧪","🎯","🌙","🧩","🔭","🎲","🌊","🪐","🧠","🎨","⚡","🌿","🛰","🕹","🧲","📐","🎵","🗺","🌡","🧬","🔋","🪞"];
+  const LEVELS = {
+    easy:   {cols:3, pairs:6},
+    normal: {cols:4, pairs:8},
+    hard:   {cols:5, pairs:12}
+  };
+  const grid  = document.getElementById("grid");
+  const movesEl = document.getElementById("moves");
+  const timeEl  = document.getElementById("time");
+  const bestEl  = document.getElementById("best");
+  const msgEl   = document.getElementById("msg");
+
+  let level = "normal", deck = [], open = [], moves = 0, lock = false, matched = 0;
+  let started = false, t0 = 0, tick = null;
+
+  // audio: tiny WebAudio blips, no files
+  let ac = null;
+  function blip(freq, dur, type){
+    try{
+      ac = ac || new (window.AudioContext || window.webkitAudioContext)();
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = type || "sine"; o.frequency.value = freq;
+      g.gain.setValueAtTime(.0001, ac.currentTime);
+      g.gain.exponentialRampToValueAtTime(.14, ac.currentTime + .01);
+      g.gain.exponentialRampToValueAtTime(.0001, ac.currentTime + (dur||.18));
+      o.connect(g).connect(ac.destination); o.start(); o.stop(ac.currentTime + (dur||.2));
+    }catch(e){}
+  }
+
+  function shuffle(a){ for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+
+  function bestKey(){ return "amerkarim-memory-best-" + level; }
+  function showBest(){
+    const v = localStorage.getItem(bestKey());
+    bestEl.textContent = v ? v + " حركة" : "—";
+  }
+
+  function fmt(ms){
+    const s = Math.floor(ms/1000);
+    return Math.floor(s/60) + ":" + String(s%60).padStart(2,"0");
+  }
+
+  function stopTimer(){ if(tick){ clearInterval(tick); tick = null; } }
+
+  function build(){
+    const cfg = LEVELS[level];
+    grid.className = "grid " + (level === "easy" ? "easy" : level === "hard" ? "hard" : "");
+    const picks = shuffle(SYMBOLS.slice()).slice(0, cfg.pairs);
+    deck = shuffle(picks.concat(picks));
+    open = []; moves = 0; matched = 0; lock = false; started = false;
+    movesEl.textContent = "0"; timeEl.textContent = "0:00"; stopTimer();
+    msgEl.textContent = "كل زوج بيفضل مكشوف لما تلاقيه.";
+    msgEl.className = "msg";
+    grid.innerHTML = "";
+    deck.forEach((sym, i) => {
+      const c = document.createElement("div");
+      c.className = "card"; c.dataset.sym = sym; c.dataset.i = i;
+      c.innerHTML = '<span class="face">' + sym + '</span>';
+      c.addEventListener("click", () => flip(c));
+      grid.appendChild(c);
+    });
+    showBest();
+  }
+
+  function startTimer(){
+    if(started) return;
+    started = true; t0 = Date.now();
+    tick = setInterval(() => { timeEl.textContent = fmt(Date.now() - t0); }, 250);
+  }
+
+  function flip(card){
+    if(lock || card.classList.contains("flipped") || card.classList.contains("matched")) return;
+    startTimer();
+    card.classList.add("flipped");
+    blip(520, .12, "triangle");
+    open.push(card);
+    if(open.length === 2){
+      moves++; movesEl.textContent = moves;
+      const [a, b] = open;
+      if(a.dataset.sym === b.dataset.sym){
+        a.classList.add("matched"); b.classList.add("matched");
+        blip(760, .2, "sine"); setTimeout(() => blip(1040, .22, "sine"), 90);
+        matched += 1; open = [];
+        if(matched === LEVELS[level].pairs) win();
+      } else {
+        lock = true;
+        a.classList.add("wrong"); b.classList.add("wrong");
+        blip(180, .2, "sawtooth");
+        setTimeout(() => {
+          a.classList.remove("flipped","wrong"); b.classList.remove("flipped","wrong");
+          open = []; lock = false;
+        }, 620);
+      }
+    }
+  }
+
+  function win(){
+    stopTimer();
+    const ms = Date.now() - t0;
+    const prev = parseInt(localStorage.getItem(bestKey()) || "0", 10);
+    if(!prev || moves < prev){ localStorage.setItem(bestKey(), String(moves)); }
+    showBest();
+    msgEl.className = "msg win";
+    msgEl.textContent = "خلصتها في " + moves + " حركة و" + fmt(ms) + " 🎉";
+    [0,120,240,360].forEach((d,i) => setTimeout(() => blip(660 + i*140, .18, "sine"), d));
+  }
+
+  document.querySelectorAll("[data-level]").forEach(b => {
+    b.addEventListener("click", () => {
+      document.querySelectorAll("[data-level]").forEach(x => x.classList.remove("active"));
+      b.classList.add("active"); level = b.dataset.level; build();
+    });
+  });
+  document.getElementById("restart").addEventListener("click", build);
+
+  build();
+})();
+</script>
+</body>
+</html>
